@@ -1,8 +1,62 @@
 #include <stdio.h>
+#include <limits.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <math.h>
+
+
+/* ===================== INPUT HELPERS ===================== */
+/* Every read takes one whole line, so a wrong entry cannot leave text behind for the next prompt.
+   At the end of input (Ctrl+D, or a closed pipe) the program exits instead of looping. */
+
+static void read_line(char *buf, size_t size) {
+    if (!fgets(buf, (int)size, stdin)) {
+        printf("\n");
+        exit(EXIT_SUCCESS);
+    }
+    size_t len = strcspn(buf, "\n");
+    if (buf[len] == '\n') {
+        buf[len] = '\0';
+    } else {
+        int c; /* line longer than the buffer: drop the rest of it */
+        while ((c = getchar()) != '\n' && c != EOF) {
+        }
+    }
+}
+
+static void read_int(int *out) {
+    char buf[64];
+    for (;;) {
+        char *end;
+        read_line(buf, sizeof(buf));
+        errno = 0;
+        long v = strtol(buf, &end, 10);
+        while (*end == ' ' || *end == '\t') end++;
+        if (end != buf && *end == '\0' && errno == 0 && v >= INT_MIN && v <= INT_MAX) {
+            *out = (int)v;
+            return;
+        }
+        printf("Please enter a whole number: ");
+    }
+}
+
+static void read_float(float *out) {
+    char buf[64];
+    for (;;) {
+        char *end;
+        read_line(buf, sizeof(buf));
+        errno = 0;
+        float v = strtof(buf, &end);
+        while (*end == ' ' || *end == '\t') end++;
+        if (end != buf && *end == '\0' && errno == 0) {
+            *out = v;
+            return;
+        }
+        printf("Please enter a number: ");
+    }
+}
 
 /* =========================================================
    INDUSTRIAL MANUFACTURING & PRODUCTION CONTROL SYSTEM
@@ -60,25 +114,33 @@ void logActivity(const char *msg) {
 
 /* ===================== AUTH ===================== */
 
-void initializeAdmin() {
+void initializeAdmin(void) {
     FILE *fp = fopen("manufacturing_users.dat", "rb");
     if (fp) { fclose(fp); return; }
 
     fp = fopen("manufacturing_users.dat", "wb");
+
+    if (!fp) {
+
+        perror("Cannot create manufacturing_users.dat");
+
+        exit(EXIT_FAILURE);
+
+    }
     User admin = {1, "admin", hashPassword("admin123")};
     fwrite(&admin, sizeof(User), 1, fp);
     fclose(fp);
 }
 
-int login() {
+int login(void) {
     char username[30], password[30];
     unsigned long hash;
     User u;
 
     printf("Username: ");
-    scanf("%s", username);
+    read_line(username, sizeof(username));
     printf("Password: ");
-    scanf("%s", password);
+    read_line(password, sizeof(password));
 
     hash = hashPassword(password);
 
@@ -100,23 +162,23 @@ int login() {
 
 /* ===================== RAW MATERIAL ===================== */
 
-void addRawMaterial() {
+void addRawMaterial(void) {
     FILE *fp = fopen("raw_materials.dat", "ab");
     if (!fp) return;
 
     RawMaterial r;
-    printf("Raw Material ID: "); scanf("%d", &r.raw_id);
-    printf("Name: "); scanf(" %[^\n]", r.name);
-    printf("Quantity: "); scanf("%d", &r.quantity);
-    printf("Cost Per Unit: "); scanf("%f", &r.cost_per_unit);
-    printf("Reorder Level: "); scanf("%d", &r.reorder_level);
+    printf("Raw Material ID: "); read_int(&r.raw_id);
+    printf("Name: "); read_line(r.name, sizeof(r.name));
+    printf("Quantity: "); read_int(&r.quantity);
+    printf("Cost Per Unit: "); read_float(&r.cost_per_unit);
+    printf("Reorder Level: "); read_int(&r.reorder_level);
 
     fwrite(&r, sizeof(RawMaterial), 1, fp);
     fclose(fp);
     logActivity("Raw material added.");
 }
 
-void viewRawMaterials() {
+void viewRawMaterials(void) {
     FILE *fp = fopen("raw_materials.dat", "rb");
     if (!fp) return;
 
@@ -134,15 +196,15 @@ void viewRawMaterials() {
 
 /* ===================== FINISHED PRODUCT ===================== */
 
-void addFinishedProduct() {
+void addFinishedProduct(void) {
     FILE *fp = fopen("finished_products.dat", "ab");
     if (!fp) return;
 
     FinishedProduct p;
-    printf("Product ID: "); scanf("%d", &p.product_id);
-    printf("Name: "); scanf(" %[^\n]", p.name);
-    printf("Quantity: "); scanf("%d", &p.quantity);
-    printf("Production Cost Per Unit: "); scanf("%f", &p.production_cost);
+    printf("Product ID: "); read_int(&p.product_id);
+    printf("Name: "); read_line(p.name, sizeof(p.name));
+    printf("Quantity: "); read_int(&p.quantity);
+    printf("Production Cost Per Unit: "); read_float(&p.production_cost);
 
     fwrite(&p, sizeof(FinishedProduct), 1, fp);
     fclose(fp);
@@ -151,21 +213,31 @@ void addFinishedProduct() {
 
 /* ===================== PRODUCTION PROCESS ===================== */
 
-void produce() {
+void produce(void) {
     FILE *rfp = fopen("raw_materials.dat", "rb+");
     FILE *pfp = fopen("finished_products.dat", "rb+");
     FILE *prfp = fopen("production_records.dat", "ab");
 
-    if (!rfp || !pfp || !prfp) return;
+    if (!rfp || !pfp || !prfp) {
+
+        if (rfp) fclose(rfp);
+        if (pfp) fclose(pfp);
+        if (prfp) fclose(prfp);
+
+        printf("Could not open the data files.\n");
+
+        return;
+
+    }
 
     int raw_id, product_id, raw_used, produced_qty;
     RawMaterial r;
     FinishedProduct p;
 
-    printf("Raw Material ID: "); scanf("%d", &raw_id);
-    printf("Raw Quantity Used: "); scanf("%d", &raw_used);
-    printf("Product ID: "); scanf("%d", &product_id);
-    printf("Produced Quantity: "); scanf("%d", &produced_qty);
+    printf("Raw Material ID: "); read_int(&raw_id);
+    printf("Raw Quantity Used: "); read_int(&raw_used);
+    printf("Product ID: "); read_int(&product_id);
+    printf("Produced Quantity: "); read_int(&produced_qty);
 
     while (fread(&r, sizeof(RawMaterial), 1, rfp)) {
         if (r.raw_id == raw_id && r.quantity >= raw_used) {
@@ -192,7 +264,7 @@ void produce() {
     pr.product_id = product_id;
     pr.produced_qty = produced_qty;
     pr.total_cost = raw_used * r.cost_per_unit;
-    strcpy(pr.timestamp, ctime(&(time_t){time(NULL)}));
+    snprintf(pr.timestamp, sizeof(pr.timestamp), "%s", ctime(&(time_t){time(NULL)}));
 
     fwrite(&pr, sizeof(ProductionRecord), 1, prfp);
 
@@ -206,7 +278,7 @@ void produce() {
 
 /* ===================== ANALYTICS ===================== */
 
-void productionAnalytics() {
+void productionAnalytics(void) {
     FILE *fp = fopen("production_records.dat", "rb");
     if (!fp) return;
 
@@ -246,7 +318,7 @@ void productionAnalytics() {
 
 /* ===================== MAIN ===================== */
 
-int main() {
+int main(void) {
     initializeAdmin();
 
     printf("=== MANUFACTURING SYSTEM ===\n");
@@ -263,7 +335,7 @@ int main() {
         printf("5.Production Analytics\n");
         printf("6.Exit\n");
         printf("Choice: ");
-        scanf("%d", &choice);
+        read_int(&choice);
 
         switch (choice) {
             case 1: addRawMaterial(); break;
